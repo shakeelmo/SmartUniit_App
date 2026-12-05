@@ -22,17 +22,35 @@ export function Quotations() {
   const { quotes, customers, addQuote, updateQuote, duplicateQuote, deleteQuote, isLoading } = useQuotations();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('newest');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
   const [previewQuote, setPreviewQuote] = useState<Quote | null>(null);
 
   const filteredQuotes = quotes.filter(quote => {
     const customer = customers.find(c => String(c.id) === String(quote.customerId));
-    const matchesSearch = (quote.quoteNumber || quote.id || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         (customer?.company || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         (customer?.name || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const haystack = [
+      quote.quoteNumber,
+      quote.id,
+      customer?.company,
+      customer?.name,
+      quote.scopeOfWork,
+      quote.notes,
+      ...(quote.lineItems || []).flatMap(item => [item.itemCode, item.description, item.name]),
+    ].filter(Boolean).join(' ').toLowerCase();
+    const matchesSearch = haystack.includes(searchTerm.toLowerCase().trim());
     const matchesStatus = statusFilter === 'all' || quote.status === statusFilter;
     return matchesSearch && matchesStatus;
+  }).sort((a, b) => {
+    if (sortBy === 'oldest') return a.createdAt.getTime() - b.createdAt.getTime();
+    if (sortBy === 'value-desc') return b.total - a.total;
+    if (sortBy === 'value-asc') return a.total - b.total;
+    if (sortBy === 'customer') {
+      const nameA = customers.find(c => String(c.id) === String(a.customerId))?.company || '';
+      const nameB = customers.find(c => String(c.id) === String(b.customerId))?.company || '';
+      return nameA.localeCompare(nameB);
+    }
+    return b.createdAt.getTime() - a.createdAt.getTime();
   });
 
   const handleCreateQuote = async (quoteData: any) => {
@@ -57,8 +75,24 @@ export function Quotations() {
     setIsCreateModalOpen(true);
   };
 
-  const handleDuplicateQuote = (quoteId: string) => {
-    duplicateQuote(quoteId);
+  const handleDuplicateQuote = async (quoteId: string) => {
+    try {
+      await duplicateQuote(quoteId);
+      toast.success('Quotation duplicated as a new draft');
+    } catch (error) {
+      toast.error('Failed to duplicate quotation');
+      console.error('Error duplicating quote:', error);
+    }
+  };
+
+  const handleStatusChange = async (quote: Quote, status: Quote['status']) => {
+    try {
+      await updateQuote(quote.id, { status });
+      toast.success('Quotation status updated');
+    } catch (error) {
+      toast.error('Failed to update status');
+      console.error('Error updating quote status:', error);
+    }
   };
 
   const handleViewPDF = (quote: Quote) => {
@@ -95,6 +129,8 @@ export function Quotations() {
     approved: quotes.filter(q => q.status === 'approved').length,
     rejected: quotes.filter(q => q.status === 'rejected').length,
     totalValue: quotes.reduce((sum, q) => sum + q.total, 0),
+    openValue: quotes.filter(q => q.status === 'draft' || q.status === 'sent').reduce((sum, q) => sum + q.total, 0),
+    expired: quotes.filter(q => (q.status === 'draft' || q.status === 'sent') && q.validUntil && q.validUntil.getTime() < new Date().setHours(0, 0, 0, 0)).length,
   };
 
   if (isLoading) {
@@ -194,11 +230,12 @@ export function Quotations() {
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-dark-600">Total Value</p>
+              <p className="text-sm text-dark-600">Open Value</p>
               <p className="text-lg font-bold text-primary-600 flex items-center">
                 <RiyalSymbol className="w-4 h-4 mr-1" />
-                {stats.totalValue.toLocaleString()}
+                {stats.openValue.toLocaleString()}
               </p>
+              <p className="text-xs text-dark-500 mt-1">{stats.expired} expired draft or sent</p>
             </div>
             <div className="p-2 bg-primary-100 rounded-lg">
               <TrendingUp className="w-5 h-5 text-primary-600" />
@@ -234,8 +271,20 @@ export function Quotations() {
                 <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
               </select>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+              >
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="value-desc">Highest value</option>
+                <option value="value-asc">Lowest value</option>
+                <option value="customer">Customer</option>
+              </select>
             </div>
           </div>
+          <p className="mt-3 text-sm text-dark-500">Showing {filteredQuotes.length} of {quotes.length} quotations</p>
         </div>
       </div>
 
@@ -252,6 +301,7 @@ export function Quotations() {
               onDuplicate={handleDuplicateQuote}
               onDelete={deleteQuote}
               onViewPDF={handleViewPDF}
+              onStatusChange={handleStatusChange}
             />
           );
         })}
@@ -285,7 +335,7 @@ export function Quotations() {
       {previewQuote && (
         <QuotePDFPreview
           quote={previewQuote}
-          customer={customers.find(c => c.id === previewQuote.customerId)!}
+          customer={customers.find(c => String(c.id) === String(previewQuote.customerId))!}
           onClose={() => setPreviewQuote(null)}
         />
       )}

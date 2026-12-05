@@ -68,6 +68,7 @@ interface QuoteCardProps {
   onEdit: (quote: Quote) => void;
   onDuplicate: (quoteId: string) => void;
   onViewPDF: (quote: Quote) => void;
+  onStatusChange?: (quote: Quote, status: Quote['status']) => void;
 }
 
 const statusColors = {
@@ -89,7 +90,7 @@ const RiyalSymbol = ({ className = "w-4 h-4" }: { className?: string }) => (
   <SaudiRiyalSymbol className={className} />
 );
 
-export function QuoteCard({ quote, customer, onEdit, onDuplicate, onViewPDF }: QuoteCardProps) {
+export function QuoteCard({ quote, customer, onEdit, onDuplicate, onViewPDF, onStatusChange }: QuoteCardProps) {
   const { settings, customers, deleteQuote } = useQuotations();
   const { user } = useAuth();
   const [isDownloading, setIsDownloading] = React.useState(false);
@@ -206,6 +207,9 @@ export function QuoteCard({ quote, customer, onEdit, onDuplicate, onViewPDF }: Q
   const validUntilStr = validUntilDate && !isNaN(validUntilDate.getTime()) ? validUntilDate.toLocaleDateString() : '';
 
   const canDelete = user?.role === 'superadmin' || user?.role === 'admin';
+  const isExpired = (quote.status === 'draft' || quote.status === 'sent')
+    && validUntilDate
+    && validUntilDate.getTime() < new Date().setHours(0, 0, 0, 0);
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow">
@@ -215,9 +219,14 @@ export function QuoteCard({ quote, customer, onEdit, onDuplicate, onViewPDF }: Q
             <h3 className="text-lg font-semibold text-dark-900">
               {quote.quoteNumber || `Quote-${quote.id}`}
             </h3>
-            <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[quote.status]}`}>
-              {statusLabels[quote.status]}
+            <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[quote.status] || 'bg-gray-100 text-gray-800'}`}>
+              {statusLabels[quote.status] || quote.status}
             </span>
+            {isExpired && (
+              <span className="px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                Expired
+              </span>
+            )}
           </div>
           <p className="text-dark-600 text-sm">
             {customer?.company || 'No customer selected'}
@@ -265,6 +274,19 @@ export function QuoteCard({ quote, customer, onEdit, onDuplicate, onViewPDF }: Q
 
         <div className="flex items-center justify-between pt-3 border-t border-gray-200">
           <div className="flex items-center space-x-2">
+            {onStatusChange && (
+              <select
+                value={quote.status}
+                onChange={(event) => onStatusChange(quote, event.target.value as Quote['status'])}
+                className="text-xs border border-gray-300 rounded-lg px-2 py-1"
+                title="Change status"
+              >
+                <option value="draft">Draft</option>
+                <option value="sent">Sent</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            )}
             <button
               onClick={() => onEdit(quote)}
               className="p-2 text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"

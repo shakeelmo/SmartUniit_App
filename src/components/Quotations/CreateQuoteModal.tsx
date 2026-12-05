@@ -7,6 +7,10 @@ import { useQuotations } from '../../hooks/useQuotations';
 import { formatCurrency } from '../../utils/format';
 import { generateQuotationPDF } from '../../utils/pdfGenerator';
 import { SaudiRiyalSymbol } from '../SaudiRiyalSymbol';
+import { parseQuoteSpreadsheet } from '../../utils/quoteLineImport';
+
+const DEFAULT_TERMS = 'Payment terms: 30 days from invoice date\nAll prices are in Saudi Riyals (SAR)\nVAT 15% is added to the net amount\nDelivery will be made within 7-14 business days';
+const DEFAULT_TERMS_AR = 'شروط الدفع: 30 يوم من تاريخ الفاتورة\nجميع الأسعار بالريال السعودي\nتضاف ضريبة القيمة المضافة 15% على المبلغ الصافي\nسيتم التسليم خلال 7-14 يوم عمل';
 
 interface CreateQuoteModalProps {
   isOpen: boolean;
@@ -23,6 +27,9 @@ const RiyalSymbol = ({ className = "w-4 h-4" }: { className?: string }) => (
 export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: CreateQuoteModalProps) {
   const { user } = useAuth();
   const { customers, services, settings } = useQuotations();
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [showPaste, setShowPaste] = useState(false);
+  const [pasteText, setPasteText] = useState('');
   
   // Function to generate unique quotation number: DD-MM-YYYY-HHMM (22 characters)
   const generateQuotationNumber = () => {
@@ -44,8 +51,8 @@ export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: Creat
     notesAr: '',
     scopeOfWork: '',
     scopeOfWorkAr: '',
-            terms: 'Payment terms: 30 days from invoice date\nAll prices are in Saudi Riyals (SAR)\nVAT is included in all prices\nDelivery will be made within 7-14 business days',
-    termsAr: 'شروط الدفع: 30 يوم من تاريخ الفاتورة\nجميع الأسعار بالريال السعودي\nضريبة القيمة المضافة مشمولة في جميع الأسعار\nسيتم التسليم خلال 7-14 يوم عمل',
+    terms: DEFAULT_TERMS,
+    termsAr: DEFAULT_TERMS_AR,
     assignedTo: user?.id || '',
     discountType: 'fixed' as 'percentage' | 'fixed',
     discountValue: 0,
@@ -85,7 +92,7 @@ export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: Creat
         terms: editQuote.terms || '',
         termsAr: editQuote.termsAr || '',
         assignedTo: editQuote.assignedTo || user?.id || '',
-        discountType: 'fixed',
+        discountType: editQuote.discountType || 'fixed',
         discountValue: editQuote.discountValue || 0,
         pointOfContactTitle: editQuote.pointOfContact?.title || 'Smart Universe : Primary Contact of this Project',
         pointOfContactName: editQuote.pointOfContact?.name || '',
@@ -118,8 +125,8 @@ export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: Creat
         notesAr: '',
         scopeOfWork: '',
         scopeOfWorkAr: '',
-        terms: 'Payment terms: 30 days from invoice date\nAll prices are in Saudi Riyals (SAR)\nVAT is included in all prices\nDelivery will be made within 7-14 business days',
-        termsAr: 'شروط الدفع: 30 يوم من تاريخ الفاتورة\nجميع الأسعار بالريال السعودي\nضريبة القيمة المضافة مشمولة في جميع الأسعار\nسيتم التسليم خلال 7-14 يوم عمل',
+        terms: DEFAULT_TERMS,
+        termsAr: DEFAULT_TERMS_AR,
         assignedTo: user?.id || '',
         discountType: 'fixed',
         discountValue: 0,
@@ -177,7 +184,9 @@ export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: Creat
     // Special discount is applied before VAT, so VAT is charged only on the discounted subtotal.
     let discountAmount = 0;
     if (formData.discountValue > 0) {
-      discountAmount = Math.min(formData.discountValue, subtotal);
+      discountAmount = formData.discountType === 'percentage'
+        ? Math.min(subtotal * (formData.discountValue / 100), subtotal)
+        : Math.min(formData.discountValue, subtotal);
     }
 
     const vatRate = settings?.vatRate || 15; // Default to 15% if settings is null
@@ -473,7 +482,7 @@ export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: Creat
               >
                 <option value="draft">Draft</option>
                 <option value="sent">Sent</option>
-                <option value="accepted">Accepted</option>
+                <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
               </select>
             </div>
@@ -487,18 +496,33 @@ export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: Creat
               </label>
               <div className="space-y-3">
                 <div className="flex items-center space-x-4">
-                  <select
-                    value={formData.customerId}
-                    onChange={(e) => setFormData(prev => ({ ...prev, customerId: e.target.value }))}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  >
-                    <option value="">Select Customer (Optional)</option>
-                    {customers.map((customer) => (
-                      <option key={customer.id} value={customer.id}>
-                        {customer.company} - {customer.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="w-full space-y-2">
+                    <input
+                      type="text"
+                      value={customerSearch}
+                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                      placeholder="Search customer by company or name"
+                    />
+                    <select
+                      value={formData.customerId}
+                      onChange={(e) => setFormData(prev => ({ ...prev, customerId: e.target.value }))}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                    >
+                      <option value="">Select Customer (Optional)</option>
+                      {customers
+                        .filter((customer) => {
+                          const query = customerSearch.trim().toLowerCase();
+                          if (!query) return true;
+                          return `${customer.company || ''} ${customer.name || ''}`.toLowerCase().includes(query);
+                        })
+                        .map((customer) => (
+                          <option key={customer.id} value={customer.id}>
+                            {customer.company} - {customer.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
                   <a
                     href="/customers"
                     target="_blank"
@@ -529,17 +553,57 @@ export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: Creat
           <div>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold text-dark-900">
-                Line Items
+                Line Items ({lineItems.length})
               </h3>
-              <button
-                type="button"
-                onClick={addLineItem}
-                className="bg-primary-600 hover:bg-primary-700 text-white px-3 py-2 rounded-lg flex items-center space-x-2 transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Item</span>
-              </button>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPaste(prev => !prev)}
+                  className="bg-white border border-gray-300 hover:bg-gray-50 text-dark-800 px-3 py-2 rounded-lg transition-colors"
+                >
+                  Paste from Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={addLineItem}
+                  className="bg-primary-600 hover:bg-primary-700 text-white px-3 py-2 rounded-lg flex items-center space-x-2 transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Item</span>
+                </button>
+              </div>
             </div>
+            {showPaste && (
+              <div className="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-3">
+                <p className="text-sm text-dark-700">
+                  Paste rows from Excel. Use columns: item code, description, quantity, unit, unit price. A header row is optional.
+                </p>
+                <textarea
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  rows={6}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm"
+                  placeholder={'Item code\tDescription\tQty\tUnit\tUnit price\nCAM-01\tDome camera\t10\tpiece\t450'}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const imported = parseQuoteSpreadsheet(pasteText);
+                    if (!imported.length) {
+                      alert('No line items found. Paste tab-separated Excel rows and try again.');
+                      return;
+                    }
+                    const onlyBlank = lineItems.length === 1 && !lineItems[0].description && !lineItems[0].itemCode && !lineItems[0].unitPrice;
+                    setLineItems(onlyBlank ? imported : [...lineItems, ...imported]);
+                    setPasteText('');
+                    setShowPaste(false);
+                  }}
+                  className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg"
+                >
+                  Import rows
+                </button>
+              </div>
+            )}
 
             <div className="space-y-4">
               {lineItems.map((item, index) => (
@@ -580,9 +644,10 @@ export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: Creat
                       </label>
                       <input
                         type="number"
-                        min="1"
+                        min="0"
                         value={item.quantity}
-                        onChange={(e) => handleLineItemChange(index, 'quantity', parseInt(e.target.value) || 1)}
+                        step="0.01"
+                        onChange={(e) => handleLineItemChange(index, 'quantity', parseFloat(e.target.value) || 0)}
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                       />
                     </div>
@@ -742,17 +807,28 @@ export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: Creat
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-medium text-dark-700 mb-2">
-                  Special Discount Amount
+                  Special Discount
                 </label>
+                <div className="flex space-x-2">
+                  <select
+                    value={formData.discountType}
+                    onChange={(e) => setFormData(prev => ({ ...prev, discountType: e.target.value as 'percentage' | 'fixed' }))}
+                    className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  >
+                    <option value="fixed">Fixed SAR</option>
+                    <option value="percentage">Percentage</option>
+                  </select>
                 <input
                   type="number"
                   min="0"
                   step="0.01"
+                  max={formData.discountType === 'percentage' ? '100' : undefined}
                   value={formData.discountValue}
-                  onChange={(e) => setFormData(prev => ({ ...prev, discountType: 'fixed', discountValue: parseFloat(e.target.value) || 0 }))}
+                  onChange={(e) => setFormData(prev => ({ ...prev, discountValue: parseFloat(e.target.value) || 0 }))}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                   placeholder="0.00"
                 />
+                </div>
                 <p className="mt-2 text-xs text-gray-500">
                   This discount is applied before VAT. VAT is calculated on the discounted subtotal only.
                 </p>
@@ -881,7 +957,7 @@ export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: Creat
                   rows={4}
                   placeholder="Payment terms: 30 days from invoice date
 All prices are in Saudi Riyals (SAR)
-VAT is included in all prices
+VAT 15% is added to the net amount
 This quotation is valid for 30 days
 Delivery will be made within 7-14 business days
 Warranty: 12 months from delivery date"
@@ -904,7 +980,7 @@ Warranty: 12 months from delivery date"
                   rows={4}
                   placeholder="شروط الدفع: 30 يوم من تاريخ الفاتورة
 جميع الأسعار بالريال السعودي
-ضريبة القيمة المضافة مشمولة في جميع الأسعار
+تضاف ضريبة القيمة المضافة 15% على المبلغ الصافي
 هذا العرض صالح لمدة 30 يوم
 سيتم التسليم خلال 7-14 يوم عمل
 الضمان: 12 شهر من تاريخ التسليم"

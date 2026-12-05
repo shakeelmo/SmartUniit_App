@@ -56,7 +56,11 @@ export function useQuotations() {
   const fetchQuotes = async () => {
     try {
       setIsLoading(true);
-      const { quotations } = await api.getQuotations();
+      const firstPage = await api.getQuotations({ limit: 1000, page: 1 });
+      const totalQuotes = Number(firstPage.pagination?.total) || firstPage.quotations.length;
+      const quotations = totalQuotes > firstPage.quotations.length
+        ? (await api.getQuotations({ limit: totalQuotes, page: 1 })).quotations
+        : firstPage.quotations;
       setQuotes(quotations.map((q: any) => {
         const rawLineItems = q.lineItems || q.line_items || [];
 
@@ -243,107 +247,68 @@ export function useQuotations() {
 
   const updateQuote = async (id: string, updates: Partial<Quote>) => {
     try {
-      console.log('updateQuote called with updates:', updates);
-      
-      // Get the total amount from updates with multiple fallbacks
-      let amount = updates.total || (updates as any).total_amount || (updates as any).amount || 0;
-      
-      console.log('Raw amount value:', amount, 'Type:', typeof amount);
-      
-      // Convert to number if it's a string
-      if (typeof amount === 'string') {
-        amount = parseFloat(amount) || 0;
-      }
-      
-      // Ensure it's a number
-      if (typeof amount !== 'number' || isNaN(amount)) {
-        console.log('Amount is not a valid number, defaulting to 0');
-        amount = 0;
-      }
-      
-      console.log('Processed amount value:', amount, 'Type:', typeof amount);
-      
-      // Only reject if it's explicitly negative
-      if (amount < 0) {
-        throw new Error('Total amount cannot be negative.');
-      }
-      
-      const validCustomerId = updates.customerId !== undefined
-        ? (customers.some(customer => customer.id === String(updates.customerId))
-            ? String(updates.customerId)
-            : null)
-        : undefined;
+      const payload: Record<string, unknown> = {};
 
-      const normalizedLineItems = Array.isArray(updates.lineItems)
-        ? updates.lineItems.map((item: any) => ({
-            itemCode: item.itemCode || item.item_code || item.code || item.sku || item.partNumber || '',
-            description: item.description || item.name || '',
-            quantity: Number(item.quantity) || 0,
-            unit: item.unit || 'piece',
-            customUnit: item.customUnit || item.custom_unit || '',
-            itemDiscountType: item.itemDiscountType || item.item_discount_type || 'fixed',
-            itemDiscountValue: Number(item.itemDiscountValue ?? item.item_discount_value) || 0,
-            itemDiscountAmount: Number(item.itemDiscountAmount ?? item.item_discount_amount) || 0,
-            unitPrice: Number(item.unitPrice ?? item.unit_price) || 0,
-            total: Number(item.total ?? item.total_price) || 0,
-          }))
-        : [];
+      if (updates.total !== undefined || (updates as any).total_amount !== undefined || (updates as any).amount !== undefined) {
+        let amount = updates.total ?? (updates as any).total_amount ?? (updates as any).amount ?? 0;
+        if (typeof amount === 'string') amount = parseFloat(amount) || 0;
+        if (typeof amount !== 'number' || Number.isNaN(amount)) amount = 0;
+        if (amount < 0) throw new Error('Total amount cannot be negative.');
+        payload.amount = amount;
+        payload.total_amount = amount;
+        payload.total = amount;
+      }
 
-      const normalizedValidUntil = updates.validUntil
-        ? new Date(updates.validUntil).toISOString()
-        : undefined;
+      if (updates.customerId !== undefined) {
+        payload.customer_id = customers.some(customer => customer.id === String(updates.customerId))
+          ? String(updates.customerId)
+          : null;
+      }
+      if (updates.currency) payload.currency = updates.currency;
+      if (updates.validUntil) payload.valid_until = new Date(updates.validUntil).toISOString();
+      if (updates.status) payload.status = updates.status;
+      if (updates.subtotal !== undefined) payload.subtotal = Number(updates.subtotal) || 0;
+      if (updates.discountType) payload.discountType = updates.discountType;
+      if (updates.discountValue !== undefined) payload.discountValue = Number(updates.discountValue) || 0;
+      if (updates.discountAmount !== undefined) payload.discountAmount = Number(updates.discountAmount) || 0;
+      if (updates.vatRate !== undefined) payload.vatRate = Number(updates.vatRate) || 15;
+      if (updates.vatAmount !== undefined) payload.vatAmount = Number(updates.vatAmount) || 0;
+      if (updates.pointOfContact) {
+        payload.point_of_contact_title = updates.pointOfContact.title;
+        payload.point_of_contact_name = updates.pointOfContact.name;
+        payload.point_of_contact_designation = updates.pointOfContact.designation;
+        payload.point_of_contact_mobile = updates.pointOfContact.mobileNumber;
+        payload.point_of_contact_email = updates.pointOfContact.emailAddress;
+      }
+      if (Array.isArray(updates.lineItems)) {
+        payload.lineItems = updates.lineItems.map((item: any) => ({
+          itemCode: item.itemCode || item.item_code || item.code || item.sku || item.partNumber || '',
+          description: item.description || item.name || '',
+          quantity: Number(item.quantity) || 0,
+          unit: item.unit || 'piece',
+          customUnit: item.customUnit || item.custom_unit || '',
+          itemDiscountType: item.itemDiscountType || item.item_discount_type || 'fixed',
+          itemDiscountValue: Number(item.itemDiscountValue ?? item.item_discount_value) || 0,
+          itemDiscountAmount: Number(item.itemDiscountAmount ?? item.item_discount_amount) || 0,
+          unitPrice: Number(item.unitPrice ?? item.unit_price) || 0,
+          total: Number(item.total ?? item.total_price) || 0,
+        }));
+      }
 
-      const payload = {
-        customer_id: validCustomerId,
-        amount: amount,
-        total_amount: amount,
-        currency: updates.currency || 'SAR',
-        point_of_contact_title: updates.pointOfContact?.title,
-        point_of_contact_name: updates.pointOfContact?.name,
-        point_of_contact_designation: updates.pointOfContact?.designation,
-        point_of_contact_mobile: updates.pointOfContact?.mobileNumber,
-        point_of_contact_email: updates.pointOfContact?.emailAddress,
-        valid_until: normalizedValidUntil,
-        status: updates.status,
-        subtotal: Number(updates.subtotal) || 0,
-        discountType: updates.discountType,
-        discountValue: Number(updates.discountValue) || 0,
-        discountAmount: Number(updates.discountAmount) || 0,
-        vatRate: Number(updates.vatRate) || 15,
-        vatAmount: Number(updates.vatAmount) || 0,
-      };
-      
-      console.log('Updating quotation with payload:', payload);
       const { quotation } = await api.updateQuotation(id, payload);
 
-      const termsPayload = updates.terms !== undefined || updates.notes !== undefined
-        ? {
-            terms: updates.terms ?? updates.notes ?? '',
-            notes: updates.notes ?? '',
-          }
-        : null;
-
-      if (termsPayload) {
-        await api.updateQuotation(id, termsPayload);
+      if (updates.terms !== undefined || updates.notes !== undefined) {
+        await api.updateQuotation(id, {
+          terms: updates.terms ?? updates.notes ?? '',
+          notes: updates.notes ?? '',
+        });
       }
 
-      const scopePayload = updates.scopeOfWork !== undefined || updates.scopeOfWorkAr !== undefined
-        ? {
-            scopeOfWork: updates.scopeOfWork ?? '',
-            scopeOfWorkAr: updates.scopeOfWorkAr ?? '',
-          }
-        : null;
-
-      if (scopePayload) {
-        await api.updateQuotation(id, scopePayload);
-      }
-
-      if (Array.isArray(updates.lineItems)) {
-        await api.clearQuotationLineItems(id);
-
-        for (const item of normalizedLineItems) {
-          await api.addQuotationLineItem(id, item);
-        }
+      if (updates.scopeOfWork !== undefined || updates.scopeOfWorkAr !== undefined) {
+        await api.updateQuotation(id, {
+          scopeOfWork: updates.scopeOfWork ?? '',
+          scopeOfWorkAr: updates.scopeOfWorkAr ?? '',
+        });
       }
 
       await fetchQuotes();
