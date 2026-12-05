@@ -449,20 +449,34 @@ function drawFooter(pdf: jsPDF) {
 
 function drawPageNumbers(pdf: jsPDF) {
   const totalPages = pdf.getNumberOfPages();
+  const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
 
   for (let page = 1; page <= totalPages; page += 1) {
     pdf.setPage(page);
+    pdf.setR2L(false);
+    const label = `${page} of ${totalPages}`;
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9);
+    const textWidth = pdf.getTextWidth(label);
+    const badgeWidth = textWidth + 8;
+    const badgeX = pageWidth - 14 - badgeWidth;
+    pdf.setFillColor(30, 64, 175);
+    pdf.roundedRect(badgeX, 7.2, badgeWidth, 6.4, 1.4, 1.4, 'F');
+    pdf.setTextColor(255, 255, 255);
+    pdf.text(label, badgeX + badgeWidth / 2, 11.6, { align: 'center' });
+
     pdf.setFillColor(17, 24, 39);
     pdf.rect(162, pageHeight - 13.2, 28, 8.4, 'F');
     pdf.roundedRect(176, pageHeight - 14, 22, 10, 2.5, 2.5, 'F');
-    pdf.setDrawColor(148, 163, 184);
+    pdf.setDrawColor(226, 232, 240);
     pdf.setLineWidth(0.3);
     pdf.line(166, pageHeight - 11.5, 166, pageHeight - 6.5);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(255, 255, 255);
-    pdf.text(`${page} of ${totalPages}`, 194, pageHeight - 8.15, { align: 'right' });
+    pdf.text(label, 194, pageHeight - 8.15, { align: 'right' });
   }
 }
 

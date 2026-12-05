@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { X, Plus, Trash2, Calculator } from 'lucide-react';
 import { Quote, QuoteLineItem } from '../../types/quotation';
 import { Customer } from '../../types';
@@ -26,7 +26,35 @@ const RiyalSymbol = ({ className = "w-4 h-4" }: { className?: string }) => (
 
 export function CreateQuoteModal({ isOpen, onClose, onSubmit, editQuote }: CreateQuoteModalProps) {
   const { user } = useAuth();
-  const { customers, services, settings } = useQuotations();
+  const { customers, services, settings, quotes } = useQuotations();
+  const contactOptions = useMemo(() => {
+    const byName = new Map<string, {
+      key: string;
+      title: string;
+      name: string;
+      designation: string;
+      mobileNumber: string;
+      emailAddress: string;
+    }>();
+    for (const quote of quotes) {
+      const contact = quote.pointOfContact;
+      const name = contact?.name?.trim() || '';
+      if (!name || name.toLowerCase() === 'test') continue;
+      const key = name.toLowerCase();
+      const next = {
+        key,
+        title: contact?.title || 'Smart Universe : Primary Contact of this Project',
+        name,
+        designation: (contact?.designation || '').trim(),
+        mobileNumber: (contact?.mobileNumber || '').trim(),
+        emailAddress: (contact?.emailAddress || '').trim(),
+      };
+      const current = byName.get(key);
+      const score = (item: typeof next) => [item.designation, item.mobileNumber, item.emailAddress].filter(Boolean).length;
+      if (!current || score(next) > score(current)) byName.set(key, next);
+    }
+    return Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [quotes]);
   const [customerSearch, setCustomerSearch] = useState('');
   const [showPaste, setShowPaste] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -1082,73 +1110,57 @@ Timeline: 4-6 weeks from project approval"
 
           <div className="bg-indigo-50 p-4 rounded-lg border border-indigo-100">
             <h3 className="text-lg font-semibold text-dark-900 mb-2">
-              Point of Contact
+              Primary Contact of this Project
             </h3>
             <p className="text-sm text-gray-600 mb-4">
-              This will appear under Banking Details in the quotation document.
+              Choose a contact already used on a quotation. Name, designation, mobile, and email are filled in for you.
             </p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-dark-700 mb-2">
-                  Section Title
-                </label>
-                <input
-                  type="text"
-                  value={formData.pointOfContactTitle}
-                  onChange={(e) => setFormData(prev => ({ ...prev, pointOfContactTitle: e.target.value }))}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  placeholder="Smart Universe : Primary Contact of this Project"
-                />
+            <label className="block text-sm font-medium text-dark-700 mb-2">
+              Select contact
+            </label>
+            <select
+              value={
+                contactOptions.find((option) => option.name === formData.pointOfContactName)?.key
+                || ''
+              }
+              onChange={(e) => {
+                const option = contactOptions.find((item) => item.key === e.target.value);
+                if (!option) {
+                  setFormData((prev) => ({
+                    ...prev,
+                    pointOfContactName: '',
+                    pointOfContactDesignation: '',
+                    pointOfContactMobile: '',
+                    pointOfContactEmail: '',
+                  }));
+                  return;
+                }
+                setFormData((prev) => ({
+                  ...prev,
+                  pointOfContactTitle: option.title || 'Smart Universe : Primary Contact of this Project',
+                  pointOfContactName: option.name,
+                  pointOfContactDesignation: option.designation,
+                  pointOfContactMobile: option.mobileNumber,
+                  pointOfContactEmail: option.emailAddress,
+                }));
+              }}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+            >
+              <option value="">Select a contact</option>
+              {contactOptions.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {option.name}{option.designation ? ` — ${option.designation}` : ''}{option.mobileNumber ? ` — ${option.mobileNumber}` : ''}
+                </option>
+              ))}
+            </select>
+            {formData.pointOfContactName && (
+              <div className="mt-4 bg-white border border-indigo-100 rounded-lg p-4 text-sm text-dark-700 grid grid-cols-1 md:grid-cols-2 gap-2">
+                <p><span className="text-dark-500">Name:</span> {formData.pointOfContactName}</p>
+                <p><span className="text-dark-500">Designation:</span> {formData.pointOfContactDesignation || '—'}</p>
+                <p><span className="text-dark-500">Mobile:</span> {formData.pointOfContactMobile || '—'}</p>
+                <p><span className="text-dark-500">Email:</span> {formData.pointOfContactEmail || '—'}</p>
               </div>
-              <div>
-                <label className="block text-sm font-medium text-dark-700 mb-2">
-                  Name
-                </label>
-                <input
-                  type="text"
-                  value={formData.pointOfContactName}
-                  onChange={(e) => setFormData(prev => ({ ...prev, pointOfContactName: e.target.value }))}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  placeholder="Contact name"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-dark-700 mb-2">
-                  Designation
-                </label>
-                <input
-                  type="text"
-                  value={formData.pointOfContactDesignation}
-                  onChange={(e) => setFormData(prev => ({ ...prev, pointOfContactDesignation: e.target.value }))}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  placeholder="Designation"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-dark-700 mb-2">
-                  Mobile Number
-                </label>
-                <input
-                  type="text"
-                  value={formData.pointOfContactMobile}
-                  onChange={(e) => setFormData(prev => ({ ...prev, pointOfContactMobile: e.target.value }))}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  placeholder="Mobile number"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-dark-700 mb-2">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  value={formData.pointOfContactEmail}
-                  onChange={(e) => setFormData(prev => ({ ...prev, pointOfContactEmail: e.target.value }))}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  placeholder="Email address"
-                />
-              </div>
-            </div>
+            )}
           </div>
 
           <div className="flex items-center justify-end space-x-3 p-6 border-t border-gray-200">
