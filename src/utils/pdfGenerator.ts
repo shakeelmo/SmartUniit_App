@@ -334,11 +334,6 @@ function drawCompanyHeader(
   pdf.roundedRect(quoteBoxX, quoteBoxTop, quoteBoxWidth, HEADER_QUOTE_BOX_HEIGHT, 3, 3, 'FD');
   pdf.setDrawColor(219, 228, 240);
   pdf.line(12, HEADER_HEIGHT, 198, HEADER_HEIGHT);
-
-  pdf.setFont('helvetica', 'bold');
-  pdf.setTextColor(107, 114, 128);
-  pdf.setFontSize(8);
-  pdf.text(`Page ${pageNumber}`, 198, 6.5, { align: 'right' });
 }
 
 function drawHeader(
@@ -443,12 +438,32 @@ function drawFooter(pdf: jsPDF) {
   pdf.setFillColor(17, 24, 39);
   pdf.roundedRect(12, pageHeight - 14, 186, 10, 2.5, 2.5, 'F');
   pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(8);
+  pdf.setFontSize(7.4);
   pdf.setTextColor(255, 255, 255);
-  pdf.text('Smart Universe for Communications and Information Technology', 105, pageHeight - 9, { align: 'center' });
+  pdf.text('Smart Universe for Communications and Information Technology', 16, pageHeight - 10.1);
   pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(7);
-  pdf.text('Riyadh, Saudi Arabia | Phone: +966 11 4917295 | Email: info@smartuniit.com', 105, pageHeight - 5.5, { align: 'center' });
+  pdf.setFontSize(6.4);
+  pdf.setTextColor(226, 232, 240);
+  pdf.text('Riyadh, Saudi Arabia   |   +966 11 4917295   |   info@smartuniit.com', 16, pageHeight - 6.3);
+}
+
+function drawPageNumbers(pdf: jsPDF) {
+  const totalPages = pdf.getNumberOfPages();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+
+  for (let page = 1; page <= totalPages; page += 1) {
+    pdf.setPage(page);
+    pdf.setFillColor(17, 24, 39);
+    pdf.rect(162, pageHeight - 13.2, 28, 8.4, 'F');
+    pdf.roundedRect(176, pageHeight - 14, 22, 10, 2.5, 2.5, 'F');
+    pdf.setDrawColor(148, 163, 184);
+    pdf.setLineWidth(0.3);
+    pdf.line(166, pageHeight - 11.5, 166, pageHeight - 6.5);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8);
+    pdf.setTextColor(255, 255, 255);
+    pdf.text(`${page} of ${totalPages}`, 194, pageHeight - 8.15, { align: 'right' });
+  }
 }
 
 export async function generateQuotationPDF(quote: any, settings: any = {}) {
@@ -757,5 +772,6 @@ export async function generateQuotationPDF(quote: any, settings: any = {}) {
     lineHeightFactor: 1.1,
   });
 
+  drawPageNumbers(pdf);
   return pdf.output('blob');
 }
